@@ -1,14 +1,14 @@
 ---
 name: increment-integration-android-version
-description: Bump the Virtusize Android SDK (integration_android) version in one go - VERSION_NAME, the version catalog, the README install snippets, and the changelog heading. Use when asked to increment, bump, or prepare a release version of the Android SDK. Target is patch+1 by default, or `--release X.Y.Z`.
-argument-hint: "[--release X.Y.Z] [--dry-run]"
+description: Bump the Virtusize Android SDK (integration_android) version in one go - VERSION_NAME, the version catalog, the README install snippets, and the changelog heading. Use when asked to increment, bump, or prepare a release version of the Android SDK. Target is patch+1 by default, or `--release X.Y.Z`. Finishes with `--commit`: an "Increment version: X.Y.Z" commit, the X.Y.Z tag, and a push of both.
+argument-hint: "[--release X.Y.Z] [--dry-run] | --commit [--no-push] [--dry-run]"
 allowed-tools: Bash(.claude/skills/increment-integration-android-version/scripts/bump-version.sh *), Bash(git describe *), Bash(git log *), Bash(git diff *), Bash(git tag *)
 ---
 
 # Increment integration_android version
 
-The SDK version is a literal in several files that must move together. This skill does the
-"Increment build version" commit's worth of edits and never rewrites released changelog entries.
+The SDK version is a literal in several files that must move together. This skill edits them,
+never rewrites released changelog entries, and then commits, tags, and pushes the result.
 
 ## Run
 
@@ -55,21 +55,32 @@ the old version; decide whether each one is the SDK version and, if so, add a `r
 2. If a TODO placeholder was inserted, draft the notes from
    `git log <previous-tag>..HEAD --oneline` and replace the TODO line. Style: one `- Fix: ...` /
    `- Feature: ...` bullet per user-visible change, no sub-sections.
-3. Do not commit, tag, or release unless asked. The usual sequence is:
+3. Commit, tag, and push. This is part of the skill; do it once the release notes are in place,
+   unless the user asked for the bump only:
 
    ```bash
-   git commit -am "Increment build version"
-   git tag X.Y.Z            # plain X.Y.Z, no "v" prefix
+   .claude/skills/increment-integration-android-version/scripts/bump-version.sh --commit --dry-run   # show the plan
+   .claude/skills/increment-integration-android-version/scripts/bump-version.sh --commit
    ```
 
-   Publishing to Maven Central is triggered by creating a GitHub release for the tag
-   (`.github/workflows/publish.yml`, `on: release`). That step is irreversible - a Maven Central
-   version can never be replaced - so confirm with the user first.
+   It commits `Increment version: X.Y.Z` containing only the version files and changelogs (other
+   modified or staged files are left alone), creates the annotated tag `X.Y.Z` (no `v` prefix), and
+   pushes the current branch plus the tag to its remote in one atomic push. Before running it:
+   - Look at the dry-run file list and `git diff` of those files. A listed file is committed whole,
+     so unrelated edits inside one (for example extra changelog lines) go along with it.
+   - It refuses to run while a `TODO` is left under the version's changelog heading.
+   - It pushes whatever branch is checked out. If that is not the release branch, check with the
+     user first, or use `--commit --no-push` to stop after the local commit and tag.
+   - If the push is rejected (protected branch, hook, remote ahead), the commit and tag stay local;
+     fix the cause and re-run `--commit`, which skips the steps already done.
+
+   Nothing is published by the push: Maven Central publishing starts when a GitHub release is
+   created for the tag (`.github/workflows/publish.yml`, `on: release`). That is irreversible - a
+   Maven Central version can never be replaced - so do not create the release unless asked.
 
 ## Gotchas
 
 - `--release` does not have to be a patch bump; `2.13.0` or `3.0.0` work the same.
 - The Flutter SDK pins this version in its `android/build.gradle`; after the release is live, bump
   it there with that repo's `increment-virtusize-flutter-sdk-version --android X.Y.Z`.
-- The script only edits files. A dirty working tree is fine, but check `git diff` so unrelated
-  changes are not swept into the version commit by `git commit -a`.
+- A dirty working tree is fine: `--commit` only commits the version files and changelogs.

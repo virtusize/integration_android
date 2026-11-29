@@ -7,6 +7,9 @@
 #                                        #          when the changelog is already ahead of the code
 #   bump-version.sh --release 2.13.0     # target = 2.13.0 (explicit)
 #   bump-version.sh --dry-run            # print what would change, touch nothing
+#   bump-version.sh --commit             # after the bump: commit "Increment version: X.Y.Z" (version
+#                                        #   files only), tag X.Y.Z, push branch + tag
+#   bump-version.sh --commit --no-push   # same, but leave the commit and tag local
 #
 # Source of truth for the CURRENT version: VERSION_NAME in buildSrc/.../Constants.kt.
 # Replacements are pattern based (not "old literal -> new literal"), so a pin that drifted to an
@@ -26,12 +29,16 @@ TODO_LINE="- TODO: describe the changes in this release."
 
 RELEASE=""
 DRY_RUN=false
+COMMIT=false
+PUSH=true
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --release) RELEASE="${2:-}"; shift; [[ $# -gt 0 ]] && shift ;;
         --release=*) RELEASE="${1#--release=}"; shift ;;
         --dry-run) DRY_RUN=true; shift ;;
-        -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+        --commit) COMMIT=true; shift ;;
+        --no-push) PUSH=false; shift ;;
+        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
         *) echo "ERROR: unknown argument '$1'" >&2; exit 2 ;;
     esac
 done
@@ -65,6 +72,7 @@ WARNINGS=0
 rewrite() {
     local f="$1" what="$2" pre="$3" post="$4" new="${5:-$TARGET}" n
     MANAGED+=("$f")
+    if $COMMIT; then return; fi   # commit mode only collects the file list
     if [[ ! -f "$f" ]]; then echo "  WARN  missing file            $f"; WARNINGS=$((WARNINGS + 1)); return; fi
     if ! grep -qE "${pre}${V}${post}" "$f"; then
         echo "  WARN  pattern not found       $f ($what)"; WARNINGS=$((WARNINGS + 1)); return
@@ -76,6 +84,78 @@ rewrite() {
     if ! $DRY_RUN; then cat "$TMP" > "$f"; CHANGED=$((CHANGED + 1)); fi
 }
 
+# ---- release commit: commit + tag + push an already bumped tree ------------------------------------
+# Uses: CURRENT, SDK_NAME, HEADING, RELEASE_FILES (paths that may go into the commit),
+#       RELEASE_CHANGELOGS (must each have a filled-in section for the version), DRY_RUN, PUSH.
+die() { echo "ERROR: $*" >&2; exit 1; }
+release_commit() {
+    local version="$CURRENT" msg="Increment version: $CURRENT" branch remote f cl section
+    local -a files=()
+    local do_commit=true do_tag=true
+
+    branch="$(git branch --show-current)"
+    [[ -n "$branch" ]] || die "detached HEAD - check out a branch first."
+    remote="$(git config "branch.$branch.remote" || true)"
+    if [[ -z "$remote" ]]; then
+        if git remote | grep -qx origin; then remote="origin"
+        elif [[ "$(git remote | wc -l | tr -d ' ')" == "1" ]]; then remote="$(git remote)"
+        else die "cannot tell which remote to push to - set an upstream for '$branch'."; fi
+    fi
+
+    # Release notes must be written: a section for the version, without the TODO placeholder.
+    for cl in "${RELEASE_CHANGELOGS[@]}"; do
+        [[ -f "$cl" ]] || continue
+        section="$(awk -v h="$HEADING" -v ver="$version" '
+            index($0, h " ") == 1 { t = $0; sub("^" h " +", "", t); sub(/:?[ \t]*$/, "", t); insec = (t == ver) }
+            insec' "$cl")"
+        [[ -n "$section" ]] || die "$cl has no '$HEADING $version' section - run the bump first."
+        if printf '%s\n' "$section" | grep -q 'TODO'; then
+            die "$cl still has a TODO under '$HEADING $version' - write the release notes first."
+        fi
+    done
+
+    # Only the version files go into the commit; anything else that is modified or staged stays put.
+    for f in "${RELEASE_FILES[@]}"; do
+        git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || continue
+        git diff --quiet HEAD -- "$f" && continue
+        case " ${files[*]-} " in *" $f "*) continue ;; esac
+        files+=("$f")
+    done
+    if (( ${#files[@]} == 0 )); then
+        # Nothing to commit: fine when re-running after a failed tag/push, otherwise a mistake.
+        [[ "$(git log -1 --format=%s)" == "$msg" ]] \
+            || die "no version changes to commit and HEAD is not '$msg' - run the bump first."
+        do_commit=false
+    fi
+    if git rev-parse -q --verify "refs/tags/$version" >/dev/null 2>&1; then
+        $do_commit && die "tag $version already exists but the tree has uncommitted version changes."
+        [[ "$(git rev-parse "$version^{commit}")" == "$(git rev-parse HEAD)" ]] \
+            || die "tag $version already exists and does not point at HEAD."
+        do_tag=false
+    fi
+
+    echo "$SDK_NAME release commit"
+    echo "  version : $version"
+    if $do_commit; then
+        echo "  commit  : \"$msg\" on $branch, ${#files[@]} file(s):"
+        printf '              %s\n' "${files[@]}"
+    else
+        echo "  commit  : already made ($(git rev-parse --short HEAD))"
+    fi
+    if $do_tag; then echo "  tag     : $version (annotated)"; else echo "  tag     : $version already at HEAD"; fi
+    if $PUSH; then echo "  push    : $remote $branch + tag $version"; else echo "  push    : skipped (--no-push)"; fi
+    if $DRY_RUN; then echo; echo "Dry run complete. Re-run without --dry-run to commit, tag and push."; return; fi
+    echo
+
+    if $do_commit; then git commit -q -m "$msg" -- "${files[@]}"; echo "Committed $(git rev-parse --short HEAD) \"$msg\""; fi
+    if $do_tag; then git tag -a "$version" -m "$version"; echo "Tagged $version"; fi
+    if $PUSH; then
+        git push --atomic "$remote" "$branch" "refs/tags/$version" \
+            || die "push failed - commit and tag exist locally; fix the cause and re-run with --commit."
+        echo "Pushed $branch and tag $version to $remote"
+    fi
+}
+
 # ---- current version ----------------------------------------------------------------------------
 CURRENT="$(sed -nE "s/.*VERSION_NAME = \"(${V})\".*/\\1/p" "$CONSTANTS_KT" | head -1)"
 if [[ ! "$CURRENT" =~ $SEMVER_RE ]]; then
@@ -83,40 +163,48 @@ if [[ ! "$CURRENT" =~ $SEMVER_RE ]]; then
 fi
 
 # ---- changelog state ----------------------------------------------------------------------------
-FIRST_HEADING="$(grep -m1 -E "^${HEADING} " "$CHANGELOG" || true)"
+# Pending notes: the topmost section heading is "## Changes" / "### Changes" (optional colon).
+FIRST_HEADING="$(grep -m1 -E '^#{2,3} ' "$CHANGELOG" || true)"
 PENDING=false
-if [[ "$FIRST_HEADING" =~ ^${HEADING}\ +Changes:?[[:space:]]*$ ]]; then PENDING=true; fi
+PENDING_RE='^#{2,3}\ +[Cc]hanges(:?)[[:space:]]*$'
+NEW_HEADING=""
+if [[ "$FIRST_HEADING" =~ $PENDING_RE ]]; then PENDING=true; PENDING_COLON="${BASH_REMATCH[1]}"; fi
 CHANGELOG_TOP="$(grep -m1 -oE "^${HEADING} +${V}" "$CHANGELOG" | sed -E "s/^${HEADING} +//" || true)"
 
 # ---- target version -----------------------------------------------------------------------------
-if [[ -n "$RELEASE" ]]; then
-    if [[ ! "$RELEASE" =~ $SEMVER_RE ]]; then
-        echo "ERROR: --release must be X.Y.Z (got '$RELEASE')" >&2; exit 2
-    fi
-    TARGET="$RELEASE"; SOURCE="--release"
-elif $PENDING; then
-    TARGET="$(bump_patch "$CURRENT")"; SOURCE="patch bump, pending '${HEADING} Changes' section"
+if $COMMIT; then
+    if [[ -n "$RELEASE" ]]; then echo "ERROR: --commit works on the already bumped tree; do not combine it with --release." >&2; exit 2; fi
+    TARGET="$CURRENT"
 else
-    case "$(vercmp "${CHANGELOG_TOP:-0.0.0}" "$CURRENT")" in
-        1)  TARGET="$CHANGELOG_TOP"; SOURCE="newest $CHANGELOG entry" ;;
-        0)  TARGET="$(bump_patch "$CURRENT")"; SOURCE="patch bump, $CHANGELOG top == current" ;;
-        *)  echo "ERROR: newest $CHANGELOG entry (${CHANGELOG_TOP:-none}) is older than the code ($CURRENT)." >&2
-            echo "       Fix the changelog or pass --release X.Y.Z." >&2; exit 1 ;;
-    esac
-fi
+    if [[ -n "$RELEASE" ]]; then
+        if [[ ! "$RELEASE" =~ $SEMVER_RE ]]; then
+            echo "ERROR: --release must be X.Y.Z (got '$RELEASE')" >&2; exit 2
+        fi
+        TARGET="$RELEASE"; SOURCE="--release"
+    elif $PENDING; then
+        TARGET="$(bump_patch "$CURRENT")"; SOURCE="patch bump, pending '${FIRST_HEADING}' section"
+    else
+        case "$(vercmp "${CHANGELOG_TOP:-0.0.0}" "$CURRENT")" in
+            1)  TARGET="$CHANGELOG_TOP"; SOURCE="newest $CHANGELOG entry" ;;
+            0)  TARGET="$(bump_patch "$CURRENT")"; SOURCE="patch bump, $CHANGELOG top == current" ;;
+            *)  echo "ERROR: newest $CHANGELOG entry (${CHANGELOG_TOP:-none}) is older than the code ($CURRENT)." >&2
+                echo "       Fix the changelog or pass --release X.Y.Z." >&2; exit 1 ;;
+        esac
+    fi
 
-if [[ "$(vercmp "$TARGET" "$CURRENT")" != "1" ]]; then
-    echo "ERROR: target $TARGET is not newer than current $CURRENT." >&2; exit 1
-fi
-if git rev-parse -q --verify "refs/tags/$TARGET" >/dev/null 2>&1 || git rev-parse -q --verify "refs/tags/v$TARGET" >/dev/null 2>&1; then
-    echo "ERROR: a git tag for $TARGET already exists; pick another version." >&2; exit 1
-fi
+    if [[ "$(vercmp "$TARGET" "$CURRENT")" != "1" ]]; then
+        echo "ERROR: target $TARGET is not newer than current $CURRENT." >&2; exit 1
+    fi
+    if git rev-parse -q --verify "refs/tags/$TARGET" >/dev/null 2>&1 || git rev-parse -q --verify "refs/tags/v$TARGET" >/dev/null 2>&1; then
+        echo "ERROR: a git tag for $TARGET already exists; pick another version." >&2; exit 1
+    fi
 
-echo "$SDK_NAME version bump"
-echo "  current : $CURRENT   (VERSION_NAME in Constants.kt)"
-echo "  target  : $TARGET   (from $SOURCE)"
-$DRY_RUN && echo "  mode    : DRY RUN - nothing is written"
-echo
+    echo "$SDK_NAME version bump"
+    echo "  current : $CURRENT   (VERSION_NAME in Constants.kt)"
+    echo "  target  : $TARGET   (from $SOURCE)"
+    $DRY_RUN && echo "  mode    : DRY RUN - nothing is written"
+    echo
+fi
 
 # ---- 1) version pins ----------------------------------------------------------------------------
 rewrite "$CONSTANTS_KT"            "VERSION_NAME"            'VERSION_NAME = "'               '"'
@@ -125,16 +213,24 @@ rewrite "README.md"                "install snippet"         'com\.virtusize\.an
 rewrite "README-JP.md"             "install snippet"         'com\.virtusize\.android:virtusize:' ''
 rewrite "README-COMPOSE.md"        "install snippet"         'com\.virtusize\.android:virtusize:' ''
 
+if $COMMIT; then
+    RELEASE_FILES=("${MANAGED[@]}" "$CHANGELOG")
+    RELEASE_CHANGELOGS=("$CHANGELOG")
+    release_commit
+    exit 0
+fi
+
 # ---- 2) changelog -------------------------------------------------------------------------------
 PLACEHOLDER=false
 TARGET_RE="${TARGET//./\\.}"
 if grep -qE "^${HEADING} +${TARGET_RE}:?[[:space:]]*$" "$CHANGELOG"; then
     echo "  ok    ${HEADING} $TARGET already present   $CHANGELOG"
 elif $PENDING; then
-    echo "  set   '${FIRST_HEADING}' -> '${FIRST_HEADING/Changes/$TARGET}'   $CHANGELOG"
+    NEW_HEADING="${HEADING} ${TARGET}${PENDING_COLON}"
+    echo "  set   '${FIRST_HEADING}' -> '${NEW_HEADING}'   $CHANGELOG"
     if ! $DRY_RUN; then
-        awk -v h="$HEADING" -v ver="$TARGET" '
-            !done && index($0, h " ") == 1 { sub(/Changes/, ver); done = 1 }
+        awk -v new="$NEW_HEADING" '
+            !done && /^###? +[Cc]hanges:?[ \t]*$/ { print new; done = 1; next }
             { print }
         ' "$CHANGELOG" > "$TMP" && keep_eof "$CHANGELOG" && cat "$TMP" > "$CHANGELOG"; CHANGED=$((CHANGED + 1))
     fi
