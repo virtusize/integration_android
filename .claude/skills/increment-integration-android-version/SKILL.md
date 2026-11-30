@@ -49,6 +49,20 @@ fixed too. A `WARN pattern not found` line means a file changed shape: fix the `
 script rather than editing by hand. The final "Leftover" list shows tracked files that still mention
 the old version; decide whether each one is the SDK version and, if so, add a `rewrite` line.
 
+### One release, one changelog section
+
+Everything under the pending `Changes` heading is released together, under one version heading:
+the script renames that heading to the target version and keeps every line beneath it.
+
+- Never split the pending notes across several versions, and never create a version heading per
+  change. Three pending lines become three lines under the one new version.
+- Never move a pending line into an older, already released section, and never add, rename, or
+  re-create released sections, even when the git history suggests a line shipped earlier.
+- If the pending notes look wrong (a line that seems to belong to an earlier release, a fix that is
+  not in the code), leave the changelog as the script wrote it and tell the user what you saw.
+- New notes written before the next bump go under a single pending `Changes` heading at the top;
+  add lines to it instead of starting another heading.
+
 ## After the script
 
 1. Show `git diff --stat` to the user.
@@ -116,9 +130,20 @@ the old version; decide whether each one is the SDK version and, if so, add a `r
    .claude/skills/increment-integration-android-version/scripts/bump-version.sh --github-notes
    ```
 
-   It is a `## Changes:` heading followed by the version's changelog section exactly as written
-   (bullets, `Fix:` / `Feature:` prefixes, and any `###` platform sub-sections kept). Give it to
-   the user in its own code block, unedited, next to the release message from step 4. Do not
+   It follows GitHub's own release layout:
+
+   ```markdown
+   ## What's Changed
+
+   <the version's changelog section, exactly as written>
+
+   **Full Changelog**: https://github.com/<org>/<repo>/compare/<previous tag>...X.Y.Z
+   ```
+
+   Bullets, `Fix:` / `Feature:` prefixes, and any `###` platform sub-sections are kept. The compare
+   link runs from the newest `X.Y.Z` tag below the current version to the current version; the
+   line is left out when there is no earlier tag or the remote is not on GitHub. Give the notes to
+   the user in their own code block, unedited, next to the release message from step 4. Do not
    create the GitHub release yourself unless asked.
 
 ## Gotchas

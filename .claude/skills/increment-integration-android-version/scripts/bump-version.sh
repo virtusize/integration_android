@@ -187,10 +187,11 @@ release_message() {
 }
 
 # ---- GitHub release notes: the body for the GitHub release of the current version -------------------
-# Prints "## Changes:" followed by the version's changelog section as written ($1 = changelog).
+# Prints "## What's Changed", the version's changelog section as written ($1 = changelog), and the
+# "Full Changelog" compare link from the previous version tag to this one.
 # Uses: CURRENT, HEADING.
 github_notes() {
-    local cl="$1" body
+    local cl="$1" body remote url prev
     body="$(awk -v h="$HEADING" -v ver="$CURRENT" '
         index($0, h " ") == 1 { t = $0; sub("^" h " +", "", t); sub(/:?[ \t]*$/, "", t); insec = (t == ver); next }
         insec' "$cl" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
@@ -198,9 +199,21 @@ github_notes() {
     if printf '%s\n' "$body" | grep -q 'TODO'; then
         die "$cl still has a TODO under '$HEADING $CURRENT' - write the release notes first."
     fi
-    echo "## Changes:"
+    echo "## What's Changed"
     echo
     printf '%s\n' "$body" | sed '/./,$!d'
+
+    # Compare link: newest X.Y.Z tag below the current version ... the current version.
+    if git remote | grep -qx origin; then remote="origin"; else remote="$(git remote | head -1)"; fi
+    url="$(git remote get-url "$remote" 2>/dev/null || true)"
+    url="${url%.git}"
+    url="$(printf '%s' "$url" | sed -E 's#^(git@|ssh://git@)github\.com[:/]#https://github.com/#')"
+    prev="$(git tag -l | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$CURRENT" \
+        | { cat; echo "$CURRENT"; } | sort -t. -k1,1n -k2,2n -k3,3n | grep -B1 -x "$CURRENT" | head -1)"
+    if [[ "$url" == https://github.com/* && -n "$prev" && "$prev" != "$CURRENT" ]]; then
+        echo
+        echo "**Full Changelog**: $url/compare/$prev...$CURRENT"
+    fi
 }
 
 # ---- current version ----------------------------------------------------------------------------
