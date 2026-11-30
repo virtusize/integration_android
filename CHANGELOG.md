@@ -1,4 +1,4 @@
-### Changes:
+### 2.12.30:
 - Fix: Keep the login when the session call fails or is refreshed
 
 ### 2.12.29:
