@@ -1,3 +1,6 @@
+### Changes:
+- Fix: Keep the login when the session call fails or is refreshed
+
 ### 2.12.29:
 - Fix: Align SDK to Web API /item request
 - Fix: Extended caching for Adult and Shoe
