@@ -24,7 +24,7 @@ SDK_NAME="integration_android"
 CONSTANTS_KT="buildSrc/src/main/java/com/virtusize/android/constants/Constants.kt"
 CHANGELOG="CHANGELOG.md"
 HEADING="###"          # changelog heading level
-HEADING_SUFFIX=":"     # recent entries are written "### 2.12.29:"
+HEADING_SUFFIX=":"     # recent entries are written "### X.Y.Z:"
 TODO_LINE="- TODO: describe the changes in this release."
 
 RELEASE=""
