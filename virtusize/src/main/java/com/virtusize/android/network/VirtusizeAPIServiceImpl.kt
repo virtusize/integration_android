@@ -3,7 +3,6 @@ package com.virtusize.android.network
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Log
 import android.view.WindowManager
 import com.virtusize.android.BuildConfig
@@ -41,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
@@ -317,6 +317,7 @@ internal class VirtusizeAPIServiceImpl(
     ): VirtusizeApiResponse<ArrayList<BodyProfileRecommendedSize>?> =
         withContext(Dispatchers.IO) {
             val apiRequest = VirtusizeApi.getItemSizeRecommendationRequest(productTypes, storeProduct, userBodyProfile)
+            Log.d("[Aoyama-mobile]", "Recommended item size request: ${apiRequest.url} ${JSONObject(apiRequest.params)}")
             VirtusizeApiTask(
                 httpURLConnection,
                 sharedPreferencesHelper,
@@ -336,6 +337,7 @@ internal class VirtusizeAPIServiceImpl(
     ): VirtusizeApiResponse<BodyProfileRecommendedSize?> =
         withContext(Dispatchers.IO) {
             val apiRequest = VirtusizeApi.getShoeSizeRecommendationRequest(productTypes, storeProduct, userBodyProfile)
+            Log.d("[Aoyama-mobile]", "Recommended shoe size request: ${apiRequest.url} ${JSONObject(apiRequest.params)}")
             VirtusizeApiTask(
                 httpURLConnection,
                 sharedPreferencesHelper,
@@ -398,15 +400,37 @@ internal class VirtusizeAPIServiceImpl(
         }
 
     override suspend fun loadImage(urlString: String): Bitmap? =
-        withContext(
-            Dispatchers.IO,
-        ) {
+        withContext(Dispatchers.IO) {
+            if (urlString.isBlank()) return@withContext null
+            var connection: HttpURLConnection? = null
             try {
-                URL(urlString).openStream().use {
-                    return@withContext BitmapFactory.decodeStream(it)
-                }
+                connection =
+                    (URL(urlString).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = true
+                        connectTimeout = IMAGE_TIMEOUT_MS
+                        readTimeout = IMAGE_TIMEOUT_MS
+                        // Cloudinary `f_auto` and retailer CDNs pick a format from Accept.
+                        // Ask for formats BitmapFactory can decode. A browser-like agent
+                        // matches what iOS's URL loader is allowed to fetch.
+                        setRequestProperty("Accept", "image/jpeg,image/png,image/webp,image/*;q=0.8")
+                        setRequestProperty(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 " +
+                                "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+                        )
+                    }
+                if (connection.responseCode !in 200..299) return@withContext null
+                connection.inputStream.use { it.readBytes() }.toBitmap()
             } catch (e: Exception) {
-                return@withContext null
+                null
+            } catch (e: OutOfMemoryError) {
+                null
+            } finally {
+                connection?.disconnect()
             }
         }
+
+    private companion object {
+        const val IMAGE_TIMEOUT_MS = 15_000
+    }
 }

@@ -540,7 +540,11 @@ object VirtusizeApi {
                 .buildUpon()
                 .build()
                 .toString()
-        return ApiRequest(url, HttpMethod.POST, bodyProfileRecommendedSizeParams.paramsToMapShoe())
+        return ApiRequest(
+            url,
+            HttpMethod.POST,
+            bodyProfileRecommendedSizeParams.paramsToMapShoe(),
+        )
     }
 
     /**

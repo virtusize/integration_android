@@ -26,12 +26,11 @@ internal class VirtusizeInPageStandardViewModel(
             for (productImageMapEntry in productImageMap.entries) {
                 val productImageView = productImageMapEntry.key
                 val product = productImageMapEntry.value
-                var imageBitmap: Bitmap? = null
-                virtusizeRepository.loadImage(product.clientProductImageURL)?.let {
-                    imageBitmap = it
-                } ?: run {
-                    virtusizeRepository.loadImage(product.getCloudinaryProductImageURL())?.let {
-                        imageBitmap = it
+                var imageBitmap: Bitmap? = virtusizeRepository.loadImage(product.clientProductImageURL)
+                if (imageBitmap == null) {
+                    val cloudinaryUrl = product.getCloudinaryProductImageURL()
+                    if (cloudinaryUrl.isNotEmpty()) {
+                        imageBitmap = virtusizeRepository.loadImage(cloudinaryUrl)
                     }
                 }
 

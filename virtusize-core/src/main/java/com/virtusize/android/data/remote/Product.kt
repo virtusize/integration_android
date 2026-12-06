@@ -31,6 +31,9 @@ data class Product(
     var storeProductMeta: StoreProductMeta? = null,
     var clientProductImageURL: String? = null,
 ) {
+    // Product data check fields used by /kid are separate from the catalog product.
+    var recommendationProductCheckData: ProductCheckData? = null
+
     /**
      * Gets the InPage recommendation text based on the product info
      * @param i18nLocalization [I18nLocalization]

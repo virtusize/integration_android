@@ -12,9 +12,13 @@ import com.virtusize.android.data.local.VirtusizeLanguage
 import com.virtusize.android.data.local.VirtusizeOrder
 import com.virtusize.android.data.local.VirtusizeOrderItem
 import com.virtusize.android.data.parsers.JsonUtils
+import com.virtusize.android.data.parsers.ProductCheckDataJsonParser
+import com.virtusize.android.data.remote.Measurement
+import com.virtusize.android.data.remote.ProductSize
 import com.virtusize.android.fixtures.ProductFixtures
 import com.virtusize.android.fixtures.TestFixtures
 import com.virtusize.android.network.VirtusizeApi.DEFAULT_AOYAMA_VERSION
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Before
 import org.junit.Test
@@ -326,6 +330,116 @@ internal class VirtusizeApiTest {
     }
 
     @Test
+    fun `kid payload prefers product check fields without reordering the catalog chart`() {
+        val product = ProductFixtures.storeProduct(gender = "kids")
+        product.recommendationProductCheckData =
+            ProductCheckDataJsonParser().parse(
+                JSONObject(
+                    """
+                    {"data":{"brand":"PDC Brand","gender":"girl","productTypeName":"longSleeve",
+                    "sizeNames":{"L":"Large","120":"120 cm","J/XS":"XS","90":"90 cm"}}}
+                    """.trimIndent(),
+                ),
+            )
+        val request =
+            VirtusizeApi.getKidSizeRecommendationRequest(ProductFixtures.productTypes(), product, TestFixtures.userBodyProfile)
+        val payload = JSONObject(JSONObject(request.params).toString())
+        val kidProduct = payload.getJSONObject("product")
+        assertThat(kidProduct.getString("brand")).isEqualTo("PDC Brand")
+        assertThat(kidProduct.getString("gender")).isEqualTo("girl")
+        assertThat(kidProduct.getString("productType")).isEqualTo("longSleeve")
+        val sizeNames = kidProduct.getJSONArray("sizeNames")
+        assertThat(List(sizeNames.length(), sizeNames::getString)).containsExactly("90", "120", "L", "J/XS").inOrder()
+        assertThat(kidProduct.getJSONObject("size_measurements").keys().asSequence().toList())
+            .containsExactly("36", "38")
+            .inOrder()
+        assertThat(payload.getString("ext_product_id")).isEqualTo("694")
+    }
+
+    @Test
+    fun `shoe payload uses jp without changing the environment route`() {
+        VirtusizeApi.init(
+            env = VirtusizeEnvironment.KOREA,
+            key = TestFixtures.API_KEY,
+            userId = TestFixtures.USER_ID,
+            branch = null,
+        )
+        val request =
+            VirtusizeApi.getShoeSizeRecommendationRequest(
+                ProductFixtures.productTypes(),
+                ProductFixtures.storeProduct(),
+                TestFixtures.userBodyProfile,
+            )
+        assertThat(request.url).isEqualTo("https://size-recommendation.virtusize.kr/shoe")
+        assertThat(request.method).isEqualTo(HttpMethod.POST)
+        assertThat(request.authorization).isFalse()
+        val payload = JSONObject(JSONObject(request.params).toString())
+        assertThat(payload.getString("region")).isEqualTo("jp")
+        assertThat(payload.getString("product_name")).isEmpty()
+        assertThat(payload.getJSONObject("body_data").length()).isEqualTo(27)
+        assertThat(payload.getJSONObject("additional_info").get("item_measurements")).isEqualTo(JSONObject.NULL)
+    }
+
+    @Test
+    fun `recommendation metadata recursively snake cases JSON properties without renaming chart labels`() {
+        val chartLabel = "JP/XS"
+        val sizes = listOf(ProductSize(chartLabel, setOf(Measurement("frontRise", 245))))
+        val product = ProductFixtures.storeProduct(sizeList = sizes)
+        val meta = product.storeProductMeta!!
+        product.storeProductMeta =
+            meta.copy(
+                additionalInfo =
+                    meta.additionalInfo!!.copy(
+                        modelInfo = mapOf("height" to 175, "size" to chartLabel, "extraData" to listOf(mapOf("chestWidth" to 42))),
+                        sizetable =
+                            JSONObject(
+                                """{"sizeRows":[{"sizeLabel":"JP/XS","isEnabled":false,"fixedValue":2.5,"explicitNull":null}]}""",
+                            ),
+                        fitAdjust = JSONArray("""[[{"adjustBy":1.5}],"keepCamelCase",null]"""),
+                        noVisor = mapOf("silhouetteData" to mapOf("isDisabled" to true)),
+                        sizingRegion = JSONObject("""{"defaultRegion":"JP"}"""),
+                        clientSizeOrder = JSONArray("""["JP/XS"]"""),
+                        category = "",
+                        widthType = "",
+                        frontShape = "",
+                    ),
+            )
+        val productTypes = ProductFixtures.productTypes()
+        val profile = TestFixtures.userBodyProfile
+        val itemRequest = VirtusizeApi.getItemSizeRecommendationRequest(productTypes, product, profile)
+        val item = JSONObject(JSONObject(itemRequest.params).toString()).getJSONArray("items").getJSONObject(0)
+        val itemInfo = item.getJSONObject("additional_info")
+        val row = itemInfo.getJSONObject("sizetable").getJSONArray("size_rows").getJSONObject(0)
+        assertThat(row.get("size_label")).isEqualTo(chartLabel)
+        assertThat(row.get("is_enabled")).isEqualTo(false)
+        assertThat(row.get("fixed_value")).isEqualTo(2.5)
+        assertThat(row.get("explicit_null")).isEqualTo(JSONObject.NULL)
+        assertThat(row.has("sizeLabel")).isFalse()
+        assertThat(itemInfo.getJSONObject("no_visor").getJSONObject("silhouette_data").get("is_disabled")).isEqualTo(true)
+        assertThat(itemInfo.getJSONArray("client_size_order").get(0)).isEqualTo(chartLabel)
+        val fit = item.getJSONArray("fit_adjust")
+        assertThat(fit.getJSONArray(0).getJSONObject(0).get("adjust_by")).isEqualTo(1.5)
+        assertThat(fit.get(1)).isEqualTo("keepCamelCase")
+        assertThat(fit.get(2)).isEqualTo(JSONObject.NULL)
+
+        val shoeRequest = VirtusizeApi.getShoeSizeRecommendationRequest(productTypes, product, profile)
+        val shoe = JSONObject(JSONObject(shoeRequest.params).toString())
+        val shoeInfo = shoe.getJSONObject("additional_info")
+        for ((request, info) in listOf(item to itemInfo, shoe to shoeInfo)) {
+            assertThat(info.getJSONObject("model_info").getJSONArray("extra_data").getJSONObject(0).get("chest_width"))
+                .isEqualTo(42)
+            assertThat(info.getJSONObject("sizing_region").get("default_region")).isEqualTo("JP")
+            for (chart in listOf(info.getJSONObject("sizes"), request.getJSONObject("item_sizes_orig"))) {
+                assertThat(chart.keys().asSequence().toList()).containsExactly(chartLabel)
+                assertThat(chart.getJSONObject(chartLabel).get("front_rise")).isEqualTo(245)
+            }
+        }
+        for (field in listOf("category", "width_type", "front_shape")) {
+            assertThat(shoeInfo.get(field)).isEqualTo("")
+        }
+    }
+
+    @Test
     fun `test getItemSizeRecommendationRequest should return expected API request`() {
         val actualApiRequest =
             VirtusizeApi.getItemSizeRecommendationRequest(
@@ -454,6 +568,8 @@ internal class VirtusizeApiTest {
                         "value" to 1240,
                         "predicted" to true,
                     ),
+                "ankle_height" to mapOf("value" to 0, "predicted" to true),
+                "underbust" to mapOf("value" to 0, "predicted" to true),
                 "bra_country" to
                     mutableMapOf(
                         "value" to "",
@@ -510,7 +626,7 @@ internal class VirtusizeApiTest {
                                 ),
                         ),
                     "gender" to "female",
-                    "brand" to "Virtusize",
+                    "brand" to "virtusize",
                     "model_info" to
                         mutableMapOf(
                             "waist" to 56,
@@ -520,8 +636,7 @@ internal class VirtusizeApiTest {
                             "height" to 165,
                         ),
                     "style" to "fashionable",
-                    "item_measurements" to true,
-                    "client_size_order" to listOf("36", "38"),
+                    "item_measurements" to JSONObject.NULL,
                 ),
             )
             assertThat(item["fit_adjust"]).isEqualTo(JSONObject.NULL)

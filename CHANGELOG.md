@@ -1,3 +1,6 @@
+### Changes:
+- Fix: Align apparel (`/item`), shoe (`/shoe`), and kids (`/kid`) recommendation request JSON with the Aoyama web widget.
+
 ### 2.12.30:
 - Fix: Keep the login when the session call fails or is refreshed
 

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.LayoutInflater
+import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
 import com.virtusize.android.R
@@ -71,6 +72,7 @@ internal class VirtusizeProductImageView(context: Context, attrs: AttributeSet) 
      * @param bitmap the bitmap of the image
      */
     fun setProductImage(bitmap: Bitmap) {
+        binding.inpageProductImageView.scaleType = ImageView.ScaleType.CENTER_CROP
         binding.inpageProductImageView.setImageBitmap(bitmap)
         binding.inpageProductImageView.setPadding(0, 0, 0, 0)
     }
@@ -92,6 +94,7 @@ internal class VirtusizeProductImageView(context: Context, attrs: AttributeSet) 
                 ),
             )
         }
+        binding.inpageProductImageView.scaleType = ImageView.ScaleType.CENTER_INSIDE
         binding.inpageProductImageView.setImageDrawable(
             getProductPlaceholderImage(productType, style),
         )
@@ -110,11 +113,11 @@ internal class VirtusizeProductImageView(context: Context, attrs: AttributeSet) 
     ): Drawable? {
         var productPlaceholderImage =
             context.getDrawableResourceByName(
-                "ic_product_type_$productType",
+                "ic_virtusize_product_type_$productType",
             )
         val productTypeImageWithStyle =
             context.getDrawableResourceByName(
-                "ic_product_type_${productType}_$style",
+                "ic_virtusize_product_type_${productType}_$style",
             )
         if (productTypeImageWithStyle != null) {
             productPlaceholderImage = productTypeImageWithStyle

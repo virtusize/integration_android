@@ -1,7 +1,6 @@
 package com.virtusize.android.data.parsers
 
 import com.virtusize.android.data.remote.BrandSizing
-import com.virtusize.android.data.remote.Measurement
 import com.virtusize.android.data.remote.ProductSize
 import com.virtusize.android.data.remote.StoreProductAdditionalInfo
 import org.json.JSONObject
@@ -12,22 +11,18 @@ import org.json.JSONObject
 internal class StoreProductAdditionalInfoJsonParser :
     VirtusizeJsonParser<StoreProductAdditionalInfo> {
     override fun parse(json: JSONObject): StoreProductAdditionalInfo? {
+        if (json.length() == 0) return null
+
         val brand = JsonUtils.optString(json, FIELD_BRAND)
         val gender = JsonUtils.optNullableString(json, FIELD_GENDER)
-        var sizes = setOf<ProductSize>()
-        json.optJSONObject(FIELD_SIZES)?.let { jsonObject ->
-            sizes =
-                JsonUtils.jsonObjectToMap(jsonObject)
-                    .map { filteredSizeHashMap ->
-                        ProductSize(
-                            filteredSizeHashMap.key,
-                            (filteredSizeHashMap.value as MutableMap<String, Int>)
-                                .map {
-                                    Measurement(it.key, it.value)
-                                }.toMutableSet(),
-                        )
-                    }.toMutableSet()
-        }
+        val sizes =
+            json.optJSONObject(FIELD_SIZES)?.let { chart ->
+                chart.keys().asSequence().mapNotNull { label ->
+                    chart.optJSONObject(label)?.let {
+                        ProductSize(label, JsonUtils.jsonObjectToMeasurements(it))
+                    }
+                }.toSet()
+            }.orEmpty()
         var modelInfo = mutableMapOf<String, Any>()
         json.optJSONObject(FIELD_MODEL_INFO)?.let {
             modelInfo = JsonUtils.jsonObjectToMap(it)
@@ -38,15 +33,31 @@ internal class StoreProductAdditionalInfoJsonParser :
         json.optJSONObject(FIELD_BRAND_SIZING)?.let {
             brandSizing = BrandSizingJsonParser().parse(it)
         }
-        if (fit.isBlank() && brandSizing == null) {
-            return null
-        }
-        val itemMeasurements = if (json.has(FIELD_ITEM_MEASUREMENTS)) json.optBoolean(FIELD_ITEM_MEASUREMENTS, true) else null
-        return StoreProductAdditionalInfo(brand, gender, sizes, modelInfo, fit, style, brandSizing, itemMeasurements)
+        val itemMeasurements = json.opt(FIELD_ITEM_MEASUREMENTS) ?: json.opt(FIELD_ITEM_MEASUREMENTS_SNAKE)
+        return StoreProductAdditionalInfo(
+            brand,
+            gender,
+            sizes,
+            modelInfo,
+            fit,
+            style,
+            brandSizing,
+            itemMeasurements = itemMeasurements as? Boolean,
+            category = json.opt(FIELD_CATEGORY) as? String,
+            widthType = (json.opt(FIELD_WIDTH_TYPE) as? String) ?: (json.opt(FIELD_WIDTH_TYPE_SNAKE) as? String),
+            frontShape = (json.opt(FIELD_FRONT_SHAPE) as? String) ?: (json.opt(FIELD_FRONT_SHAPE_SNAKE) as? String),
+            sizetable = json.opt("sizetable"),
+            sizingRegion = json.opt("sizingRegion") ?: json.opt("sizing_region"),
+            noVisor = json.opt("noVisor") ?: json.opt("no_visor"),
+            clientSizeOrder = json.opt("clientSizeOrder") ?: json.opt("client_size_order"),
+            fitAdjust = json.opt("fitAdjust") ?: json.opt("fit_adjust"),
+            hasItemMeasurements = json.has(FIELD_ITEM_MEASUREMENTS) || json.has(FIELD_ITEM_MEASUREMENTS_SNAKE),
+        )
     }
 
     private companion object {
         const val FIELD_ITEM_MEASUREMENTS = "itemMeasurements"
+        const val FIELD_ITEM_MEASUREMENTS_SNAKE = "item_measurements"
         const val FIELD_BRAND = "brand"
         const val FIELD_GENDER = "gender"
         const val FIELD_SIZES = "sizes"
@@ -54,5 +65,10 @@ internal class StoreProductAdditionalInfoJsonParser :
         const val FIELD_FIT = "fit"
         const val FIELD_STYLE = "style"
         const val FIELD_BRAND_SIZING = "brandSizing"
+        const val FIELD_CATEGORY = "category"
+        const val FIELD_WIDTH_TYPE = "widthType"
+        const val FIELD_WIDTH_TYPE_SNAKE = "width_type"
+        const val FIELD_FRONT_SHAPE = "frontShape"
+        const val FIELD_FRONT_SHAPE_SNAKE = "front_shape"
     }
 }

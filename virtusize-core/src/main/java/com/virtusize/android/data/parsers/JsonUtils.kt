@@ -83,12 +83,9 @@ object JsonUtils {
      * @return a Set representing the input
      */
     fun jsonObjectToMeasurements(jsonObject: JSONObject): Set<Measurement> {
-        return jsonObjectToMap(jsonObject)
-            .filter {
-                it.value as? Int != null
-            }.map {
-                Measurement(it.key, it.value as Int)
-            }.toSet()
+        return jsonObject.keys().asSequence().mapNotNull { name ->
+            (jsonObject.opt(name) as? Int)?.let { Measurement(name, it) }
+        }.toSet()
     }
 
     /**

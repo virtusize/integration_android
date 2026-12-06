@@ -227,6 +227,7 @@ class VirtusizeRepository internal constructor(
 
         val storeProduct = storeProductResponse.successData!!
         storeProduct.clientProductImageURL = product.imageUrl
+        storeProduct.recommendationProductCheckData = product.productCheckData
         storeProductSet.add(storeProduct)
 
         if (productTypesResponse.successData == null) {
