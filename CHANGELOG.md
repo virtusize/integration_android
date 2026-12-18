@@ -1,3 +1,6 @@
+### Changes:
+- Fix: reset caches on the store environment and API Key switch
+
 ### 2.12.31:
 - Fix: Align apparel (`/item`), shoe (`/shoe`), and kids (`/kid`) recommendation request JSON with the Aoyama web widget.
 

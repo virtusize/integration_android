@@ -106,6 +106,21 @@ object VirtusizeApi {
     }
 
     /**
+     * Forgets the store ID of the previous store. The next product check sets it again.
+     */
+    fun clearStoreId() {
+        currentStoreId = null
+    }
+
+    /**
+     * @return true if the given API key and environment are the ones already in use
+     */
+    fun isCurrentStore(
+        key: String,
+        env: VirtusizeEnvironment,
+    ): Boolean = ::apiKey.isInitialized && apiKey == key && environment == env
+
+    /**
      * Gets the API request for product check
      * It checks if the product is supported by Virtusize before loading anything on the frontend
      *

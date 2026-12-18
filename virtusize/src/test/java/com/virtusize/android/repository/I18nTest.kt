@@ -40,6 +40,30 @@ class I18nTest {
         }
 
     @Test
+    fun store_info_is_fetched_again_after_store_change() =
+        runTest {
+            val apiService = MockVirtusizeApiService()
+            val repo = VirtusizeRepository(context, messageHandler, apiService)
+
+            var storeInfoCalls = 0
+            apiService.mockStoreInfo = {
+                storeInfoCalls++
+                ProductFixtures.store()
+            }
+            apiService.mockI18n = { _ -> TestUtils.readFileFromAssets("/i18n_en.json") }
+            apiService.mockStoreSpecificI18n = { null }
+
+            repo.fetchLanguage(null)
+            repo.fetchLanguage(null)
+            // The store info is cached for as long as the store stays the same
+            assertThat(storeInfoCalls).isEqualTo(1)
+
+            repo.clearStoreData()
+            repo.fetchLanguage(null)
+            assertThat(storeInfoCalls).isEqualTo(2)
+        }
+
+    @Test
     fun no_specific_texts() =
         runTest {
             val apiService = MockVirtusizeApiService()

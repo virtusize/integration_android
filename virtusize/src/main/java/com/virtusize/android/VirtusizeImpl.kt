@@ -370,8 +370,17 @@ internal class VirtusizeImpl(
         apiKey: String,
         env: VirtusizeEnvironment,
     ) {
+        val isNewStore = !VirtusizeApi.isCurrentStore(apiKey, env)
         VirtusizeApi.setApiKey(apiKey)
         VirtusizeApi.setEnvironment(env)
+        if (isNewStore) {
+            // A load still running for the previous store would write its results back into the caches
+            loadJob?.cancel()
+            loadJob = null
+            lastLoadedProductExternalId = null
+            VirtusizeApi.clearStoreId()
+            virtusizeRepository.clearStoreData()
+        }
         virtusizeViews.forEach { virtusizeView ->
             virtusizeView.virtusizeParams.apiKey = apiKey
             virtusizeView.virtusizeParams.environment = env

@@ -459,6 +459,30 @@ class VirtusizeRepository internal constructor(
     }
 
     /**
+     * Drops everything that was fetched for the previous store: product checks, store products,
+     * the user session, user products, recommendations, the store info used for store specific
+     * i18n texts, and the cached body profile responses.
+     * Called when the API key or the environment changes. Tokens and the kids inputs stay.
+     */
+    internal fun clearStoreData() {
+        virtusizeProductCheckResponseMap.clear()
+        storeProductSet.clear()
+        lastUserSawProductExternalId = null
+        lastProductOnVirtusizeWebView = null
+
+        cachedUserSession = null
+        hasSessionBodyMeasurement = false
+        userProducts = null
+        userProductRecommendedSize = null
+        userBodyRecommendedSize = null
+        userBodyProfileRecommendedSize = null
+        invalidateApiBodyProfileCache()
+
+        storeInfo = null
+        shouldReloadStoreSpecificI18n = true
+    }
+
+    /**
      * Clear user session and the data related to size recommendations
      */
     internal suspend fun clearUserData() {
