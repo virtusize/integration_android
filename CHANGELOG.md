@@ -1,4 +1,4 @@
-### Changes:
+### 2.12.32:
 - Fix: reset caches on the store environment and API Key switch
 
 ### 2.12.31:
